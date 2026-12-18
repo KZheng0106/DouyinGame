@@ -29,6 +29,27 @@ export function createView(viewportW: number, viewportH: number): View {
   return { w: Math.max(STAGE_W, viewportW / scale), h: STAGE_H };
 }
 
+/**
+ * 屏幕绘制帧：逻辑视图必须正好铺满视口宽度，不能按 STAGE_W 居中留边。
+ *
+ * 之前的写法用 (viewportW - STAGE_W * scale) / 2 当水平偏移，
+ * 在宽屏手机上 view.w 比 STAGE_W 宽，于是整幅画面被额外右移了半个余量，
+ * 贴在右侧的「拳 / 重拳 / 盾」三个键被推出视口裁掉，玩家点不到。
+ */
+export function createFrame(viewportW: number, viewportH: number): {
+  view: View;
+  offsetX: number;
+  offsetY: number;
+} {
+  const scale = fitScale(viewportW, viewportH);
+  const view = createView(viewportW, viewportH);
+  return {
+    view,
+    offsetX: (viewportW - view.w * scale) / 2,
+    offsetY: (viewportH - view.h * scale) / 2,
+  };
+}
+
 /** 舞台左右多出来的余量（单边）。世界坐标加上它才落到屏幕正中。 */
 export function stageOffsetX(view: View): number {
   const pad = (view.w - STAGE_W) / 2;

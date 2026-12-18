@@ -79,6 +79,18 @@ export function getPadButtons(energy: number, view: View): PadButton[] {
   ];
 }
 
+/**
+ * 把「手指 → 按键」的归属表转成当前被按住的键集合。
+ *
+ * 不能用 `if (!fingerId) continue` 跳过 id 为 0 的手指：
+ * 微信/iOS 端第一根手指的 identifier 就是 0，跳过等于整块操作区都点不动。
+ */
+export function heldKeysOf(owners: ReadonlyMap<number, PadId>): Set<PadId> {
+  const held = new Set<PadId>();
+  for (const owner of owners.values()) held.add(owner);
+  return held;
+}
+
 /** 方向键判定半径放宽一半，动作键放宽一成：手指落点没准头也不会点空。 */
 export function padHitRadius(button: PadButton): number {
   return button.id === 'left' || button.id === 'right' ? button.r * 1.5 : button.r * 1.12;

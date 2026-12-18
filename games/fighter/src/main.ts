@@ -25,13 +25,14 @@ import {
   getQuitButton,
   getResultButtons,
   getTitleButton,
+  heldKeysOf,
   hitTestMenu,
   hitTestPad,
   hitTestRect,
 } from './core/layout.ts';
 import type { Difficulty, MenuButton, PadButton } from './core/layout.ts';
 import type { View } from './core/view.ts';
-import { createView, fitScale } from './core/view.ts';
+import { createFrame, createView, fitScale } from './core/view.ts';
 import { applyHeldPatch, installShotBridge } from './dev-bridge.ts';
 import { createPlatform } from './platform/index.ts';
 import type { TouchPoint } from './platform/types.ts';
@@ -125,8 +126,12 @@ function resize(): void {
   canvas.width = Math.max(1, Math.round(viewport.width * viewport.dpr));
   canvas.height = Math.max(1, Math.round(viewport.height * viewport.dpr));
 
-  offsetX = (viewport.width - STAGE_W * scale) / 2;
-  offsetY = (viewport.height - STAGE_H * scale) / 2;
+  // 水平方向不允许留黑边：view.w 在宽屏手机上大于 STAGE_W，
+  // 若再按 STAGE_W 居中偏移，整幅画面会右移半个余量，右侧操作键被裁掉（提审驳回原因）。
+  const frame = createFrame(viewport.width, viewport.height);
+  view = frame.view;
+  offsetX = frame.offsetX;
+  offsetY = frame.offsetY;
 
   ctx.setTransform(
     viewport.dpr * scale,
@@ -136,8 +141,6 @@ function resize(): void {
     offsetX * viewport.dpr,
     offsetY * viewport.dpr,
   );
-
-  view = createView(viewport.width, viewport.height);
 }
 
 function toLogical(point: TouchPoint): { x: number; y: number } {
@@ -206,8 +209,7 @@ function rebuildInput(): void {
   heldKeys.clear();
   let move: -1 | 0 | 1 = 0;
 
-  for (const [fingerId, owner] of fingerOwner) {
-    if (!fingerId) continue;
+  for (const owner of heldKeysOf(fingerOwner)) {
     heldKeys.add(owner);
   }
 

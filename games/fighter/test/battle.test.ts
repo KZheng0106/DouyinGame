@@ -33,6 +33,7 @@ import {
   getQuitButton,
   getResultButtons,
   getTitleButton,
+  heldKeysOf,
   hitTestMenu,
   hitTestPad,
   hitTestRect,
@@ -46,8 +47,9 @@ import {
   moveTotalFrames,
 } from '../src/core/moves.ts';
 import type { MoveKind } from '../src/core/moves.ts';
+import type { PadId } from '../src/core/layout.ts';
 import type { View } from '../src/core/view.ts';
-import { createView, groundScreenY, stageOffsetX } from '../src/core/view.ts';
+import { createFrame, createView, fitScale, groundScreenY, stageOffsetX } from '../src/core/view.ts';
 
 const VIEW: View = { w: STAGE_W, h: STAGE_H };
 
@@ -595,4 +597,64 @@ test('横屏视图：高度恒定，宽度不超过舞台时不留偏移', () =>
     // 战斗世界必须完整落在逻辑视图里
     assert.ok(offset + STAGE_W <= view.w + 0.001, `${vw}x${vh} 舞台越界`);
   }
+});
+
+/* ------------------------------------------------------ 屏幕适配 / 触控回归 */
+
+test('宽屏手机：逻辑视图正好铺满视口，右侧操作键不被推出屏幕', () => {
+  // 提审驳回机型 IQOO Neo9（Android 16）是 20:9 全面屏，横屏宽高比约 2.2
+  const cases: Array<[number, number]> = [
+    [2400, 1080],
+    [2340, 1080],
+    [1280, 720],
+    [1024, 768],
+    [1600, 720],
+  ];
+
+  for (const [vw, vh] of cases) {
+    const { view, offsetX, offsetY } = createFrame(vw, vh);
+    const scale = fitScale(vw, vh);
+    const tag = `${vw}x${vh}`;
+
+    // 画面必须铺满整个视口：逻辑宽度×缩放 + 两侧偏移 = 视口宽度
+    assert.ok(Math.abs(offsetX) < 0.001, `${tag} 水平不应留边，实得 offsetX=${offsetX.toFixed(2)}`);
+    assert.ok(Math.abs(view.w * scale - vw) < 0.5, `${tag} 逻辑宽度未铺满视口`);
+    assert.ok(Math.abs(view.h * scale + offsetY * 2 - vh) < 0.5, `${tag} 纵向未居中`);
+
+    // 关键回归：每个操作键的整个圆都必须落在逻辑视图内
+    const buttons = getPadButtons(MAX_ENERGY, view);
+    for (const button of buttons) {
+      assert.ok(
+        button.cx + button.r <= view.w + 0.001,
+        `${tag} 的「${button.label}」键右边超出 ${(button.cx + button.r - view.w).toFixed(1)}px`,
+      );
+      assert.ok(button.cx - button.r >= 0, `${tag} 的「${button.label}」键左边超出`);
+      assert.ok(button.cy + button.r <= view.h + 0.001, `${tag} 的「${button.label}」键底边超出`);
+    }
+
+    // 模拟手指按下「拳」键中心：必须能命中并映射回正确的逻辑坐标
+    const light = buttons.find((b) => b.id === 'light')!;
+    const screenX = light.cx * scale + offsetX;
+    const screenY = light.cy * scale + offsetY;
+    assert.ok(screenX <= vw && screenX >= 0, `${tag} 「拳」键屏幕坐标越界`);
+    assert.ok(screenY <= vh && screenY >= 0, `${tag} 「拳」键屏幕 y 越界`);
+    const backX = (screenX - offsetX) / scale;
+    const backY = (screenY - offsetY) / scale;
+    assert.equal(hitTestPad(buttons, backX, backY)?.id, 'light', `${tag} 点「拳」键没反应`);
+  }
+});
+
+test('手指 identifier 为 0 时也必须算按住（微信 iOS 端第一根手指就是 0）', () => {
+  // 这是提审驳回的直接原因：旧代码写了 if (!fingerId) continue，把 id=0 的手指整根丢掉
+  const owners = new Map<number, PadId>([
+    [0, 'light'],
+    [1, 'left'],
+  ]);
+  const held = heldKeysOf(owners);
+  assert.ok(held.has('light'), 'id=0 的「拳」键被丢了');
+  assert.ok(held.has('left'));
+  assert.equal(held.size, 2);
+
+  const onlyZero = heldKeysOf(new Map<number, PadId>([[0, 'block']]));
+  assert.ok(onlyZero.has('block'), '只有一根 id=0 的手指时整块操作区无响应');
 });
